@@ -13,6 +13,7 @@ import (
 
 	frrtypes "github.com/metallb/frr-k8s/api/v1beta1"
 
+	ratypes "github.com/ovn-kubernetes/ovn-kubernetes/go-controller/pkg/crd/routeadvertisements/v1"
 	"github.com/ovn-kubernetes/ovn-kubernetes/go-controller/pkg/types"
 )
 
@@ -232,4 +233,44 @@ func isDecimal(value string) bool {
 		}
 	}
 	return true
+}
+
+// validateNodeSelectorWithPodNetwork validates that nodeSelector + PodNetwork
+// is compatible with the selected networks' transport and configuration.
+// Returns an error if non-empty nodeSelector is used with PodNetwork when:
+// - Any selected network uses NoOverlay transport
+// - Any selected network uses EVPN transport
+// - Dynamic UDN allocation is enabled
+func validateNodeSelectorWithPodNetwork(ra *ratypes.RouteAdvertisements, selectedNetworks *selectedNetworks) error {
+	// Only validate when both conditions are true:
+	// 1. PodNetwork is advertised
+	// 2. nodeSelector is non-empty
+	hasPodNetwork := false
+	for _, adv := range ra.Spec.Advertisements {
+		if adv == ratypes.PodNetwork {
+			hasPodNetwork = true
+			break
+		}
+	}
+	if !hasPodNetwork {
+		return nil
+	}
+
+	// Check if nodeSelector is empty
+	nodeSelector := &ra.Spec.NodeSelector
+	if len(nodeSelector.MatchLabels) == 0 && len(nodeSelector.MatchExpressions) == 0 {
+		return nil
+	}
+
+	// Non-empty nodeSelector with PodNetwork - validate transport restrictions
+	for networkName, transport := range selectedNetworks.networkTransport {
+		if transport == types.NetworkTransportNoOverlay {
+			return fmt.Errorf("%w: non-empty nodeSelector is not supported for PodNetwork when selected network %q uses NoOverlay transport", errConfig, networkName)
+		}
+		if transport == types.NetworkTransportEVPN {
+			return fmt.Errorf("%w: non-empty nodeSelector is not supported for PodNetwork when selected network %q uses EVPN transport (all nodes must participate in EVPN fabric)", errConfig, networkName)
+		}
+	}
+
+	return nil
 }

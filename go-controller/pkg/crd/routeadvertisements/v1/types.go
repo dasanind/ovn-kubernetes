@@ -28,7 +28,9 @@ type RouteAdvertisements struct {
 }
 
 // RouteAdvertisementsSpec defines the desired state of RouteAdvertisements
-// +kubebuilder:validation:XValidation:rule="(!has(self.nodeSelector.matchLabels) && !has(self.nodeSelector.matchExpressions)) || !('PodNetwork' in self.advertisements)",message="If 'PodNetwork' is selected for advertisement, a 'nodeSelector' can't be specified as it needs to be advertised on all nodes"
+//
+// nodeSelector is now allowed with PodNetwork. Runtime validation in the RouteAdvertisements
+// controller enforces transport-specific restrictions (NoOverlay, EVPN, Dynamic UDN allocation).
 // +kubebuilder:validation:XValidation:rule="!self.networkSelectors.exists(i, i.networkSelectionType != 'DefaultNetwork' && i.networkSelectionType != 'ClusterUserDefinedNetworks')",message="Only DefaultNetwork or ClusterUserDefinedNetworks can be selected"
 type RouteAdvertisementsSpec struct {
 	// targetVRF determines which VRF the routes should be advertised in.

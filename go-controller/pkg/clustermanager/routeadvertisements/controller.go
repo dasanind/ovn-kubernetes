@@ -744,13 +744,15 @@ func (c *Controller) generateFRRConfigurations(ctx context.Context, ra *ratypes.
 	// refresh this cache.
 	c.setRANetworks(ra.Name, selectedNetworks.networks)
 
+	// Validate nodeSelector with PodNetwork for transport-specific restrictions
+	if err := validateNodeSelectorWithPodNetwork(ra, selectedNetworks); err != nil {
+		return nil, nil, err
+	}
+
 	// gather selected nodes
 	nodeSelector, err := metav1.LabelSelectorAsSelector(&ra.Spec.NodeSelector)
 	if err != nil {
 		return nil, nil, err
-	}
-	if !nodeSelector.Empty() && advertisements.Has(ratypes.PodNetwork) {
-		return nil, nil, fmt.Errorf("%w: node selector has to select all nodes if pod network is advertised", errConfig)
 	}
 	nodes, err := c.nodeLister.List(nodeSelector)
 	if err != nil {
@@ -1095,9 +1097,6 @@ func (c *Controller) vtepClaimsByRA(ctx context.Context, current string, current
 		if err != nil {
 			continue // Invalid selections cannot introduce an advertised claim.
 		}
-		if slices.Contains(ra.Spec.Advertisements, ratypes.PodNetwork) && !nodeSelector.Empty() {
-			continue
-		}
 		frrSelector, err := metav1.LabelSelectorAsSelector(&ra.Spec.FRRConfigurationSelector)
 		if err != nil {
 			continue
@@ -1111,6 +1110,10 @@ func (c *Controller) vtepClaimsByRA(ctx context.Context, current string, current
 			network := c.nm.GetNetwork(util.GetAnnotatedNetworkName(nad))
 			if network == nil || (!network.IsDefault() && !network.IsPrimaryNetwork()) ||
 				(network.EVPNMACVRFVNI() <= 0 && network.EVPNIPVRFVNI() <= 0) {
+				continue
+			}
+			// Skip EVPN networks with non-empty nodeSelector for PodNetwork (not supported)
+			if !nodeSelector.Empty() && slices.Contains(ra.Spec.Advertisements, ratypes.PodNetwork) {
 				continue
 			}
 			if ra.Spec.TargetVRF != "auto" && ra.Spec.TargetVRF != util.GetNetworkVRFName(network) {
